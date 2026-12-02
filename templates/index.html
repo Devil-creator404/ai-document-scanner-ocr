@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Document Scanner & OCR</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📄</text></svg>">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <style>
+    :root { --accent: #ff9f43; }
+    #editor { width: 100%; touch-action: none; cursor: crosshair; border-radius: 10px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--border); align-items: center; }
+    textarea#text { min-height: 220px; }
+    .hint { color: var(--muted); font-size: 12.5px; }
+  </style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="logo">📄</div><div><h1>Document Scanner &amp; OCR</h1><p>Detect · flatten · enhance · read</p></div></div>
+  <span class="spacer"></span>
+  <span id="ocrBadge" class="badge"><span class="dot"></span><span id="ocrBadgeText">checking OCR…</span></span>
+  <button id="themeBtn" class="btn small" aria-label="Toggle light / dark theme"></button>
+</header>
+
+<div class="shell">
+  <aside class="sidebar" aria-label="Controls">
+    <div class="card pad">
+      <div id="drop" class="dropzone"><span class="big">📷</span><strong>Drop a photo of a document</strong> or click to browse<small>PNG · JPG · BMP · WebP — phone photos are auto-rotated by their EXIF tag</small></div>
+      <div class="field" style="margin-top:12px"><span class="lbl">Try a synthetic sample</span><div id="samples" class="btn-row"></div></div>
+    </div>
+
+    <details class="group" open>
+      <summary>📐 Page detection</summary>
+      <div class="body">
+        <div class="btn-row"><button class="btn small primary" id="btnDetect">✨ Auto-detect</button><button class="btn small" id="btnFull">Full image</button></div>
+        <label class="switch"><input id="aspectAuto" type="checkbox" checked><span></span>Recover true page proportions</label>
+        <label class="switch"><input id="snapPaper" type="checkbox"><span></span>Snap to A4 / Letter ratio</label>
+        <span class="hint">Drag the four orange handles on the photo to correct the outline.</span>
+      </div>
+    </details>
+
+    <details class="group" open>
+      <summary>🪄 Enhancement</summary>
+      <div class="body">
+        <div class="field"><span class="lbl">Look</span>
+          <div class="seg" id="mode"><button data-value="color">Colour</button><button data-value="gray">Gray</button><button data-value="enhanced">Enhanced</button><button data-value="bw">B&amp;W</button></div></div>
+        <label class="switch"><input id="shadows" type="checkbox" checked><span></span>Remove shadows</label>
+        <label class="switch"><input id="contrast" type="checkbox" checked><span></span>Boost contrast</label>
+        <label class="switch"><input id="deskew" type="checkbox"><span></span>Straighten tilted text</label>
+        <div class="field"><div class="row"><label for="trim">Trim edges (%)</label><output data-for="trim"></output></div><input id="trim" type="range" min="0" max="10" step="0.5" value="1" data-dec="1"></div>
+        <div class="field"><div class="row"><label for="denoise">Denoise</label><output data-for="denoise"></output></div><input id="denoise" type="range" min="0" max="30" step="1" value="0" data-fmt="int"></div>
+        <div class="field"><div class="row"><label for="sharpen">Sharpen</label><output data-for="sharpen"></output></div><input id="sharpen" type="range" min="0" max="3" step="0.1" value="0" data-dec="1"></div>
+        <div class="field" id="f-block"><div class="row"><label for="block">B&amp;W block size</label><output data-for="block"></output></div><input id="block" type="range" min="3" max="101" step="2" value="31" data-fmt="int"></div>
+        <div class="field" id="f-c"><div class="row"><label for="c">B&amp;W constant C</label><output data-for="c"></output></div><input id="c" type="range" min="-10" max="40" step="1" value="10" data-fmt="int"></div>
+      </div>
+    </details>
+
+    <details class="group" open>
+      <summary>🧭 Orientation</summary>
+      <div class="body">
+        <div class="btn-row"><button class="btn small" id="rotL">⟲ 90°</button><button class="btn small" id="rotR">⟳ 90°</button><button class="btn small" id="autoOrient">Auto-orient</button></div>
+        <span class="hint">Current rotation: <b id="rotLabel">0°</b></span>
+      </div>
+    </details>
+
+    <details class="group" open>
+      <summary>🔤 OCR &amp; export</summary>
+      <div class="body">
+        <div id="ocrWarn" class="alert hidden"></div>
+        <div class="field"><label for="lang">Language</label><select id="lang"><option value="eng">English</option></select></div>
+        <div class="field"><label for="psm">Layout</label>
+          <select id="psm"><option value="3">Automatic page</option><option value="4">Single column</option><option value="6">Single block of text</option><option value="11">Sparse text</option></select></div>
+        <button class="btn primary" id="btnOcr" disabled>🔍 Extract text</button>
+        <div class="field"><label for="page">PDF page size</label><select id="page"><option value="A4">A4</option><option value="Letter">Letter</option><option value="fit">Fit to image</option></select></div>
+        <div class="btn-row"><button class="btn small" id="dlPng" disabled>⬇ PNG</button><button class="btn small" id="dlPdf" disabled>⬇ PDF</button><button class="btn small" id="dlSearch" disabled title="PDF with selectable text (needs OCR)">⬇ Searchable PDF</button></div>
+      </div>
+    </details>
+  </aside>
+
+  <main class="main">
+    <div id="alerts" class="alerts" aria-live="polite"></div>
+    <section class="two-col">
+      <div class="card">
+        <div class="card-head"><h3>① Photo — adjust the corners</h3><span class="spacer"></span><span id="detBadge" class="badge hidden"></span></div>
+        <div class="pad"><div class="viewer" id="editorWrap"><div class="placeholder"><span class="big">📷</span>Upload a photo or pick a sample to start.</div></div></div>
+      </div>
+      <div class="card" id="resultCard">
+        <div class="tabs" role="tablist"><button data-tab="scan">Scan</button><button data-tab="compare">Before / after</button><button data-tab="info">Details</button></div>
+        <div class="tab-panel" data-panel="scan"><div class="viewer" id="v-scan"><div class="placeholder"><span class="big">📄</span>The scanned page appears here.</div></div></div>
+        <div class="tab-panel" data-panel="compare"><div class="viewer" id="v-compare"></div><p class="caption">Flattened page without enhancement vs. enhanced scan — drag the handle.</p></div>
+        <div class="tab-panel" data-panel="info"><dl class="kv" id="info"></dl></div>
+      </div>
+    </section>
+
+    <section class="card" id="textCard">
+      <div class="card-head"><h3>② Extracted text</h3><span class="hint" id="ocrMeta"></span><span class="spacer"></span>
+        <button class="btn small" id="copyText" disabled>⧉ Copy</button><button class="btn small" id="dlText" disabled>⬇ .txt</button></div>
+      <div class="pad"><textarea id="text" placeholder="Click “Extract text” to run OCR on the scanned page…" aria-label="Extracted text"></textarea>
+        <p class="hint">OCR runs on the enhanced grayscale page (even when B&amp;W is selected — binarisation tends to hurt recognition).</p></div>
+    </section>
+
+    <details class="group"><summary>📘 How it works &amp; limits</summary>
+      <div class="body" style="font-size:13.5px">
+        <p><b>Detection:</b> Canny edges → largest convex 4-sided contour; if that fails, brightness (Otsu) segmentation; otherwise the whole image and you place the corners by hand.
+        <b>Flattening:</b> a homography maps the four corners to a rectangle. The page <b>proportions</b> are recovered from the perspective itself (Zhang &amp; He method: assumes square pixels and a centred principal point); if that is impossible the edge lengths are used.
+        <b>Enhancement:</b> shadow removal (divide by the local background), denoise, CLAHE contrast, unsharp mask, optional adaptive binarisation. <b>OCR:</b> Tesseract.</p>
+        <p><b>Limits:</b> curved or crumpled pages are not unwarped; a page cut off by the photo edge, very low contrast between paper and table, or several documents in one photo can fool detection; OCR quality depends on resolution and fonts.</p>
+      </div></details>
+  </main>
+</div>
+<div class="busy-overlay" aria-hidden="true"><div class="spinner"></div></div>
+<script src="{{ url_for('static', filename='js/ui.js') }}"></script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
